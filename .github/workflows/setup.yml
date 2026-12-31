@@ -1,0 +1,77 @@
+name: Set up site and downloads
+on:
+  push:
+    paths: [".github/workflows/setup.yml"]
+permissions:
+  contents: write
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the finished files and check them
+        run: |
+          mkdir /tmp/dl && cd /tmp/dl
+          for f in DocShift-Windows-Setup.exe DocShift-Linux.AppImage DocShift-Linux.deb DocShift-Web-v1.4.0.zip; do
+            curl -fsSLO "https://github.com/PoseidonDream/docshift/releases/download/v1.4.0/$f"
+          done
+          sha256sum -c <<'SUMS'
+          8f17ed6974b40676917d7d16ab0c192e7265167846c7e6981d5a045a913f392a  DocShift-Windows-Setup.exe
+          05f663b2a56183db711f5c994c09bf75f8ee51c44a75f10b8d3869b9282b9d0d  DocShift-Linux.AppImage
+          739c54b72f3190973568d054772c66a4e8709a6fac0486583ce547f785715717  DocShift-Linux.deb
+          d3847768a1cd9283ba8a22d561564426c276e376187e76ba270d36286cbf9a8a  DocShift-Web-v1.4.0.zip
+          SUMS
+      - name: Put the website in place
+        run: |
+          unzip -q /tmp/dl/DocShift-Web-v1.4.0.zip -d .
+          python3 - <<'PY'
+          def swap(path, old, new):
+              data = open(path, "rb").read()
+              assert data.count(old) == 1, path
+              open(path, "wb").write(data.replace(old, new))
+          swap("index.html", b' The source code is public on <a href="https://github.com/PoseidonDream/docshift">GitHub</a>.', b"")
+          swap("sw.js", b"docshift-shell-b9c2e10b8eba", b"docshift-shell-f612c5e525d9")
+          PY
+          sha256sum -c <<'SUMS'
+          a40e77f4491d6a88604259c8086b179ddc196ea9ba946ebdf2b8689109c73676  index.html
+          83cfd37703c17f54452b8720fbc3d1c7ba62f62ca720d80cd16ebee4ac238b9e  sw.js
+          SUMS
+          cat > README.md <<'MD'
+          # DocShift
+
+          A free file converter between Mac and Windows files. It runs on your device, and files are never uploaded.
+
+          - **Use it now:** https://poseidondream.github.io/docshift/
+          - **Download for Windows or Linux:** https://github.com/PoseidonDream/docshift/releases/latest
+
+          This project holds the finished website and the downloads.
+
+          © PoseidonDream. All rights reserved. Parts made by other people keep their own licenses, listed in [vendor/LICENSES.txt](vendor/LICENSES.txt).
+          MD
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -qm "Add the finished DocShift website"
+          git push -q
+      - name: Publish the downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > /tmp/notes.md <<'MD'
+          **🌐 Website: https://poseidondream.github.io/docshift/** (works in the browser, no install needed)
+
+          ## Download
+
+          | System | File |
+          |---|---|
+          | Windows 10/11 | `DocShift-Windows-Setup.exe` |
+          | Linux | `DocShift-Linux.AppImage` (any distro) or `DocShift-Linux.deb` (Ubuntu/Debian) |
+          | Mac | Use the website: https://poseidondream.github.io/docshift/ (Safari: File → Add to Dock) |
+
+          **First launch:** the apps aren't signed with a paid certificate, so
+          - Windows: on "Windows protected your PC", click **More info → Run anyway**.
+          - Linux AppImage: make it executable (`chmod +x DocShift-Linux.AppImage`) and run it.
+            The .deb installs with `sudo apt install ./DocShift-Linux.deb`.
+          MD
+          gh release create v1.4.0 /tmp/dl/DocShift-Windows-Setup.exe /tmp/dl/DocShift-Linux.AppImage /tmp/dl/DocShift-Linux.deb \
+            --repo "$GITHUB_REPOSITORY" --target main --title "DocShift v1.4.0" --notes-file /tmp/notes.md --latest
